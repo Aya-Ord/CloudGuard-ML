@@ -1,23 +1,18 @@
 """CloudGuard ML - M5 : tableau de bord Streamlit."""
-from pathlib import Path
-
 import pandas as pd
 import streamlit as st
 
-from evaluate import SEUIL, calculer_metriques
-
-ICI = Path(__file__).resolve().parent
+from evaluate import LABELS, SEUIL, calculer_metriques, preparer_resultats
 
 st.set_page_config(page_title="CloudGuard ML", layout="wide")
 st.title("CloudGuard ML - Evaluation de la detection")
-st.warning("Résultats PROVISOIRES : règle et modèle d'essai, sur les données de "
-           "validation. Ce ne sont pas des alertes Wazuh.")
+st.info("Test : 55 fenêtres de 5 minutes. Alertes Wazuh (M4), modèle figé de M3. "
+        "Évaluation exploratoire : la graine de génération est publique.")
 
-fichier = ICI / "results.csv"
-if not fichier.exists():
-    st.error("results.csv absent : lancez d'abord evaluate.py")
+if not LABELS.exists():
+    st.error("Labels absents : copiez test_labels_private.csv dans evaluation-dashboard/private")
     st.stop()
-donnees = pd.read_csv(fichier)
+donnees = preparer_resultats()
 
 
 def pourcentage(valeur):
@@ -28,7 +23,7 @@ def pourcentage(valeur):
 st.header("1. Comparaison")
 configurations = {
     "Règle seule": donnees["baseline_alert"],
-    "Règle OU ML": donnees["baseline_alert"] | donnees["ml_alert"],
+    "Règle OU ML": donnees["enriched_alert"],
 }
 colonnes = st.columns(2)
 tableau = {}
@@ -61,7 +56,7 @@ a.metric("Alertes", int(alertes_seuil.sum()))
 b.metric("Détectés", m["VP"])
 c.metric("Manqués", m["FN"])
 d.metric("Fausses alertes", m["FP"])
-st.caption("Ce curseur ne sert pas à choisir le seuil officiel.")
+st.caption("Ce curseur ne sert pas à choisir le seuil officiel (0,25, figé avant le test).")
 
 # 3. Exemples
 st.header("3. Examiner les fenêtres")
