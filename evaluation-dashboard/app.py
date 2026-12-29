@@ -1,4 +1,6 @@
 """CloudGuard ML - M5 : tableau de bord Streamlit."""
+import json
+
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -6,31 +8,51 @@ import streamlit as st
 from evaluate import LABELS, SEUIL, calculer_metriques, preparer_resultats
 
 # Couleurs : une par configuration, et une par type de résultat
-GRIS, TURQUOISE = "#7C8DB0", "#00C2B2"
-VERT, ROUGE, ORANGE, FOND = "#22C55E", "#EF4444", "#F59E0B", "#131C2E"
+GRIS, TURQUOISE = "#94A3B8", "#22D3EE"
+VERT, ROUGE, ORANGE, VIOLET = "#34D399", "#F87171", "#FBBF24", "#A78BFA"
 
 st.set_page_config(page_title="CloudGuard ML", page_icon="🛡️", layout="wide")
 
 st.markdown("""
 <style>
-.block-container {padding-top: 2.5rem; max-width: 1200px;}
-.bandeau {border-left: 6px solid #00C2B2; background: #131C2E; border-radius: 10px;
-          padding: 18px 24px; margin-bottom: 14px; color: #E6EDF7;}
-.bandeau h1 {margin: 0; padding: 0; font-size: 2rem; color: #E6EDF7;}
-.bandeau p {margin: 4px 0 0; color: #9FB0CC;}
-[data-testid="stMetric"] {background: #131C2E; border: 1px solid #24324D;
-          border-radius: 10px; padding: 14px 18px;}
-.matrice {width: 100%; border-collapse: separate; border-spacing: 6px; color: #E6EDF7;}
-.matrice th {color: #9FB0CC; font-weight: 500; border: none;}
-.matrice td {text-align: center; border-radius: 10px; padding: 14px; border: none;}
-.matrice b {font-size: 1.8rem; display: block;}
+.block-container {padding-top: 1.5rem; max-width: 1250px;}
+.bandeau {background: linear-gradient(110deg, #0E7490, #1E1B4B); border: 1px solid #22D3EE;
+          border-radius: 16px; padding: 24px 30px; margin-bottom: 18px;}
+.bandeau h1 {margin: 0; padding: 0; font-size: 2.4rem; color: #FFFFFF;}
+.bandeau p {margin: 6px 0 0; color: #CFFAFE; font-size: 1.1rem;}
+.etiquette {display: inline-block; margin: 12px 8px 0 0; padding: 3px 14px; border-radius: 20px;
+            background: #FFFFFF22; color: #FFFFFF; font-size: .85rem;}
+.stTabs [data-baseweb="tab-list"] {gap: 8px;}
+.stTabs [data-baseweb="tab"] {background: #151D33; border-radius: 10px 10px 0 0; padding: 8px 20px;}
+.stTabs [aria-selected="true"] {background: #164E63;}
+.grille {display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px;
+         margin: 8px 0 18px;}
+.carte {background: #151D33; border-radius: 14px; padding: 16px 20px; border-top: 5px solid;
+        margin-bottom: 6px;}
+.carte span {color: #CBD5E1; font-size: .95rem;}
+.carte b {display: block; font-size: 2.6rem; line-height: 1.25;}
+.carte small {color: #94A3B8;}
+.flux {display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 18px;}
+.etape {flex: 1; min-width: 150px; background: #151D33; border: 1px solid #334155;
+        border-radius: 12px; padding: 12px; text-align: center; color: #F1F5F9;}
+.etape.moi {border: 2px solid #22D3EE; background: #164E63;}
+.etape small {display: block; color: #CBD5E1;}
+.fleche {color: #22D3EE; font-size: 1.5rem;}
+.message {border-left: 6px solid #34D399; background: #0F2E2A; border-radius: 10px;
+          padding: 16px 20px; font-size: 1.15rem; color: #F1F5F9;}
+.matrice {width: 100%; border-collapse: separate; border-spacing: 8px; color: #F1F5F9;}
+.matrice th {color: #CBD5E1; font-weight: 600; border: none;}
+.matrice td {text-align: center; border-radius: 12px; padding: 20px; border: none;}
+.matrice b {font-size: 2.6rem; display: block;}
 </style>
 """, unsafe_allow_html=True)
 
 st.markdown("""
 <div class="bandeau">
   <h1>🛡️ CloudGuard ML</h1>
-  <p>Détection des événements de sécurité cloud : que change le Machine Learning dans Wazuh ?</p>
+  <p>Détecter les accès suspects au stockage cloud : que change le Machine Learning dans Wazuh ?</p>
+  <span class="etiquette">AWS S3 + CloudTrail</span><span class="etiquette">Wazuh</span>
+  <span class="etiquette">Gradient Boosting</span><span class="etiquette">ENSAM Casablanca · CSCC 2</span>
 </div>
 """, unsafe_allow_html=True)
 
@@ -68,24 +90,37 @@ def matrice(m):
         + "</tr></table>")
 
 
-onglet_vue, onglet_matrices, onglet_seuil, onglet_alertes, onglet_limites = st.tabs(
-    ["📊 Vue d'ensemble", "🧮 Matrices", "🎚️ Seuil", "🔎 Alertes", "⚠️ Limites"])
+(onglet_vue, onglet_matrices, onglet_seuil, onglet_alertes,
+ onglet_trace, onglet_limites) = st.tabs(
+    ["📊 Vue d'ensemble", "🧮 Matrices", "🎚️ Seuil", "🔎 Alertes",
+     "🧾 Traçabilité", "⚠️ Limites"])
 
 # 1. Vue d'ensemble
-with onglet_vue:
-    a, b, c, d = st.columns(4)
-    a.metric("Fenêtres de test", len(donnees))
-    b.metric("Cas réellement suspects", nb_suspects)
-    c.metric("Détectés : règle OU ML", f"{enrichie['VP']} / {nb_suspects}",
-             f"{enrichie['VP'] - regle['VP']:+d} vs règle seule")
-    d.metric("Fausses alertes", enrichie["FP"],
-             f"{enrichie['FP'] - regle['FP']:+d} vs règle seule", delta_color="off")
+def carte(titre, valeur, detail, couleur):
+    return (f'<div class="carte" style="border-color:{couleur}"><span>{titre}</span>'
+            f'<b style="color:{couleur}">{valeur}</b><small>{detail}</small></div>')
 
-    a, b = st.columns(2)
-    a.metric("Précision (règle OU ML)", pourcentage(enrichie["precision"]),
-             ecart(regle["precision"], enrichie["precision"]))
-    b.metric("Rappel (règle OU ML)", pourcentage(enrichie["rappel"]),
-             ecart(regle["rappel"], enrichie["rappel"]))
+
+with onglet_vue:
+    st.markdown(f"""
+<div class="flux">
+ <div class="etape">☁️ Accès au stockage<small>journaux CloudTrail</small></div><span class="fleche">➜</span>
+ <div class="etape">🧩 Fenêtres de 5 min<small>une par identité (M2)</small></div><span class="fleche">➜</span>
+ <div class="etape">🤖 Modèle ML<small>score de risque (M3)</small></div><span class="fleche">➜</span>
+ <div class="etape">🚨 Wazuh<small>règles et alertes (M4)</small></div><span class="fleche">➜</span>
+ <div class="etape moi">📊 Évaluation<small>ce dashboard (M5)</small></div>
+</div>
+<div class="grille">
+ {carte("Cas suspects détectés", f"{enrichie['VP']} / {nb_suspects}", f"règle seule : {regle['VP']} / {nb_suspects}", VERT)}
+ {carte("Cas suspects manqués", enrichie['FN'], f"règle seule : {regle['FN']}", ROUGE)}
+ {carte("Fausses alertes", enrichie['FP'], f"règle seule : {regle['FP']}", ORANGE)}
+ {carte("Précision", pourcentage(enrichie['precision']), f"règle seule : {pourcentage(regle['precision'])}", TURQUOISE)}
+ {carte("Rappel", pourcentage(enrichie['rappel']), f"règle seule : {pourcentage(regle['rappel'])}", VIOLET)}
+</div>
+<div class="message"><b>À retenir :</b> sur {len(donnees)} fenêtres de test, la règle OU ML détecte
+{enrichie['VP'] - regle['VP']} cas de plus que la règle seule. Le gain n'apparaît pas sur la validation :
+il reste à confirmer.</div>
+""", unsafe_allow_html=True)
 
     st.subheader("Règle seule comparée à règle OU ML")
     lignes = [
@@ -102,8 +137,8 @@ with onglet_vue:
                         scale=alt.Scale(domain=["Règle seule", "Règle OU ML"],
                                         range=[GRIS, TURQUOISE]),
                         legend=alt.Legend(orient="top")))
-    valeurs = base.mark_text(dy=-10, fontSize=15, color="#E6EDF7").encode(text="Fenêtres:Q")
-    st.altair_chart((barres + valeurs).properties(height=340), width="stretch")
+    valeurs = base.mark_text(dy=-12, fontSize=20, fontWeight="bold", color="#F1F5F9").encode(text="Fenêtres:Q")
+    st.altair_chart((barres + valeurs).properties(height=380).configure_axis(labelFontSize=15, titleFontSize=15).configure_legend(labelFontSize=15), width="stretch")
 
 # 2. Matrices de confusion
 with onglet_matrices:
@@ -124,11 +159,12 @@ with onglet_seuil:
         return int(alertes.sum()), calculer_metriques(donnees["label"], alertes)
 
     total, m = au_seuil(seuil)
-    a, b, c, d = st.columns(4)
-    a.metric("Alertes", total)
-    b.metric("Détectés", m["VP"])
-    c.metric("Manqués", m["FN"])
-    d.metric("Fausses alertes", m["FP"])
+    st.markdown('<div class="grille">'
+                + carte("Alertes", total, "fenêtres signalées", TURQUOISE)
+                + carte("Détectés", m["VP"], "cas suspects trouvés", VERT)
+                + carte("Manqués", m["FN"], "cas suspects ratés", ROUGE)
+                + carte("Fausses alertes", m["FP"], "normales signalées", ORANGE)
+                + "</div>", unsafe_allow_html=True)
 
     courbes = []
     for i in range(101):
@@ -142,8 +178,8 @@ with onglet_seuil:
                                         range=[VERT, ROUGE, ORANGE]),
                         legend=alt.Legend(orient="top")))
     repere = alt.Chart(pd.DataFrame({"Seuil": [seuil]})).mark_rule(
-        color="#E6EDF7", strokeDash=[6, 4]).encode(x="Seuil:Q")
-    st.altair_chart((lignes_seuil + repere).properties(height=320), width="stretch")
+        color="#F1F5F9", strokeDash=[6, 4]).encode(x="Seuil:Q")
+    st.altair_chart((lignes_seuil + repere).properties(height=360).configure_axis(labelFontSize=14, titleFontSize=15).configure_legend(labelFontSize=15), width="stretch")
     st.caption("Analyse exploratoire : le seuil officiel (0,25) a été figé avant le test.")
 
 # 4. Examiner les fenêtres
@@ -164,18 +200,76 @@ with onglet_alertes:
         for l, a in zip(selection["label"], selection["enriched_alert"])])
 
     st.write(f"**{len(selection)} fenêtre(s)**")
-    st.dataframe(selection, hide_index=True, width="stretch", column_config={
+    colonnes_utiles = ["sample_id", "resultat", "risk_score", "baseline_alert", "ml_alert",
+                       "requests", "distinct_objects", "baseline_alert_id", "ml_alert_id"]
+    st.dataframe(selection[colonnes_utiles], hide_index=True, width="stretch", height=460, column_config={
         "sample_id": "Fenêtre",
         "resultat": "Résultat (règle OU ML)",
+        "baseline_alert": "Règle",
+        "ml_alert": "ML",
+        "requests": "Requêtes",
+        "distinct_objects": "Objets distincts",
+        "baseline_alert_id": "Alerte Wazuh (règle)",
+        "ml_alert_id": "Alerte Wazuh (ML)",
         "risk_score": st.column_config.ProgressColumn(
             "Score ML", min_value=0.0, max_value=1.0, format="%.3f"),
     })
 
-# 5. Limites
+# 5. De l'alerte au journal brut (fichier de démonstration du membre 4)
+TRACE = LABELS.parent / "demo_trace.txt"
+
+
+def lire_trace(chemin):
+    """Le fichier contient plusieurs objets JSON à la suite : un par alerte."""
+    texte, position, alertes = chemin.read_text(encoding="utf-8-sig").strip(), 0, []
+    decodeur = json.JSONDecoder()
+    while position < len(texte):
+        objet, fin = decodeur.raw_decode(texte, position)
+        alertes.append(objet)
+        position = fin
+        while position < len(texte) and texte[position].isspace():
+            position += 1
+    return alertes
+
+
+with onglet_trace:
+    if not TRACE.exists():
+        st.info("Trace absente : copiez demo_trace.txt dans evaluation-dashboard/private")
+    else:
+        alertes = lire_trace(TRACE)
+        fenetre = alertes[0]["window"]
+        evenements = alertes[0]["raw_events"]
+        st.subheader("De l'alerte au journal brut")
+        st.caption("Exemple sur une fenêtre de validation : elle ne fait pas partie des "
+                   f"{len(donnees)} fenêtres de test et n'entre dans aucun résultat.")
+
+        for colonne, alerte in zip(st.columns(len(alertes)), alertes):
+            type_alerte = "Alerte ML" if "CloudGuard ML" in alerte["description"] else "Alerte règle"
+            colonne.markdown(carte(
+                f"{type_alerte} · niveau Wazuh {alerte['level']}", alerte["rule_id"],
+                f"identifiant {alerte['alert_id']}<br>{alerte['description'].split(':', 1)[1].split(', fenetre')[0] if type_alerte == 'Alerte règle' else 'score ' + alerte['description'].split('score ')[1].split(',')[0]}",
+                ORANGE if type_alerte == "Alerte règle" else VIOLET), unsafe_allow_html=True)
+
+        st.markdown(f"**Fenêtre** `{fenetre['window_id'][:12]}…` · début {fenetre['window_start']} · "
+                    f"{fenetre['role_name']} · {fenetre['requests']} requêtes · "
+                    f"{fenetre['distinct_objects']} objets distincts")
+
+        relies = {e["eventID"] for e in evenements} == set(fenetre["event_ids"])
+        if relies:
+            st.success(f"Les {len(evenements)} événements bruts correspondent exactement "
+                       "à ceux de la fenêtre.")
+        else:
+            st.error("Les événements bruts ne correspondent pas à la fenêtre.")
+        st.dataframe(
+            pd.DataFrame(evenements)[["eventTime", "eventName", "object", "eventID"]],
+            hide_index=True, width="stretch",
+            column_config={"eventTime": "Heure", "eventName": "Action",
+                           "object": "Fichier", "eventID": "Identifiant de l'événement"})
+
+# 6. Limites
 with onglet_limites:
     st.warning(f"**Petit jeu de test** : {len(donnees)} fenêtres, dont {nb_suspects} suspectes. "
                "Un seul cas change fortement les pourcentages.")
     st.warning("**Données simulées**, graine de génération publique : évaluation exploratoire.")
     st.warning("**Validation** : règle OU ML n'y apportait aucun gain. "
                "Le gain observé sur le test ne doit pas être généralisé.")
-    st.info("Alertes obtenues sur Wazuh (M4), modèle figé de M3, fenêtres de 5 minutes par identité.")
