@@ -1,6 +1,4 @@
 """CloudGuard ML - M5 : tableau de bord Streamlit."""
-import json
-
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -90,10 +88,8 @@ def matrice(m):
         + "</tr></table>")
 
 
-(onglet_vue, onglet_matrices, onglet_seuil, onglet_alertes,
- onglet_trace, onglet_limites) = st.tabs(
-    ["📊 Vue d'ensemble", "🧮 Matrices", "🎚️ Seuil", "🔎 Alertes",
-     "🧾 Traçabilité", "⚠️ Limites"])
+onglet_vue, onglet_matrices, onglet_seuil, onglet_alertes, onglet_limites = st.tabs(
+    ["📊 Vue d'ensemble", "🧮 Matrices", "🎚️ Seuil", "🔎 Alertes", "⚠️ Limites"])
 
 # 1. Vue d'ensemble
 def carte(titre, valeur, detail, couleur):
@@ -215,58 +211,7 @@ with onglet_alertes:
             "Score ML", min_value=0.0, max_value=1.0, format="%.3f"),
     })
 
-# 5. De l'alerte au journal brut (fichier de démonstration du membre 4)
-TRACE = LABELS.parent / "demo_trace.txt"
-
-
-def lire_trace(chemin):
-    """Le fichier contient plusieurs objets JSON à la suite : un par alerte."""
-    texte, position, alertes = chemin.read_text(encoding="utf-8-sig").strip(), 0, []
-    decodeur = json.JSONDecoder()
-    while position < len(texte):
-        objet, fin = decodeur.raw_decode(texte, position)
-        alertes.append(objet)
-        position = fin
-        while position < len(texte) and texte[position].isspace():
-            position += 1
-    return alertes
-
-
-with onglet_trace:
-    if not TRACE.exists():
-        st.info("Trace absente : copiez demo_trace.txt dans evaluation-dashboard/private")
-    else:
-        alertes = lire_trace(TRACE)
-        fenetre = alertes[0]["window"]
-        evenements = alertes[0]["raw_events"]
-        st.subheader("De l'alerte au journal brut")
-        st.caption("Exemple sur une fenêtre de validation : elle ne fait pas partie des "
-                   f"{len(donnees)} fenêtres de test et n'entre dans aucun résultat.")
-
-        for colonne, alerte in zip(st.columns(len(alertes)), alertes):
-            type_alerte = "Alerte ML" if "CloudGuard ML" in alerte["description"] else "Alerte règle"
-            colonne.markdown(carte(
-                f"{type_alerte} · niveau Wazuh {alerte['level']}", alerte["rule_id"],
-                f"identifiant {alerte['alert_id']}<br>{alerte['description'].split(':', 1)[1].split(', fenetre')[0] if type_alerte == 'Alerte règle' else 'score ' + alerte['description'].split('score ')[1].split(',')[0]}",
-                ORANGE if type_alerte == "Alerte règle" else VIOLET), unsafe_allow_html=True)
-
-        st.markdown(f"**Fenêtre** `{fenetre['window_id'][:12]}…` · début {fenetre['window_start']} · "
-                    f"{fenetre['role_name']} · {fenetre['requests']} requêtes · "
-                    f"{fenetre['distinct_objects']} objets distincts")
-
-        relies = {e["eventID"] for e in evenements} == set(fenetre["event_ids"])
-        if relies:
-            st.success(f"Les {len(evenements)} événements bruts correspondent exactement "
-                       "à ceux de la fenêtre.")
-        else:
-            st.error("Les événements bruts ne correspondent pas à la fenêtre.")
-        st.dataframe(
-            pd.DataFrame(evenements)[["eventTime", "eventName", "object", "eventID"]],
-            hide_index=True, width="stretch",
-            column_config={"eventTime": "Heure", "eventName": "Action",
-                           "object": "Fichier", "eventID": "Identifiant de l'événement"})
-
-# 6. Limites
+# 5. Limites
 with onglet_limites:
     st.warning(f"**Petit jeu de test** : {len(donnees)} fenêtres, dont {nb_suspects} suspectes. "
                "Un seul cas change fortement les pourcentages.")
