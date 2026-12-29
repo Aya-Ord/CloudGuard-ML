@@ -49,6 +49,12 @@ Le cahier des charges proposait MinIO ; l'equipe est passee a AWS S3.
   jusqu'aux journaux bruts pour ces alertes.
 - Wazuh a ete execute sur GitHub Actions ; lecture S3 native non testee.
 
+## Demonstration de tracabilite (M4)
+- Exemple : fenetre 93a17bca, role lab-role-04, 5 lectures (GetObject).
+- Alertes Wazuh : regle 100211 (classique) et 100221 (ML, score 0,308).
+- Le script trace_alert.py remonte de ces alertes aux 5 journaux.
+- Exemple de demonstration, distinct des alertes test-XXXX.
+
 ## Reproduire
     python evaluation-dashboard/evaluate.py
     python -m streamlit run evaluation-dashboard/app.py
